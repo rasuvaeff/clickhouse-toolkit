@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.0 — 2026-12-27
+
+- **Changed:** `rasuvaeff/context` ^0.5 or ^1.0. Versions before 0.5 are no longer
+  allowed; with them Composer keeps the previous release of this package.
+
 ## 1.13.0 — 2026-11-28
 
 - Enh #53: Add PHP 8.6 support.
