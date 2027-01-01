@@ -122,6 +122,20 @@ jobs:
           composer psalm
           composer test
 
+      # `composer build` runs only the Unit suite; the ClickHouse service above
+      # exists exactly for this step. Without CLICKHOUSE_HOST every test
+      # returns early (24 risky, zero assertions) and the suite still exits 0 —
+      # fail instead of silently testing nothing. Deliberately local, like the
+      # wait step above: rasuvaeff/ci has no action for steps coupled to this
+      # job's service container and CLICKHOUSE_* env.
+      - name: Integration tests
+        run: |
+          if [ -z "${CLICKHOUSE_HOST:-}" ]; then
+            echo 'CLICKHOUSE_HOST is empty: the Integration suite would skip every test' >&2
+            exit 1
+          fi
+          vendor/bin/testo --suite=Integration
+
   prefer-lowest:
     name: Prefer lowest
     needs: changes
