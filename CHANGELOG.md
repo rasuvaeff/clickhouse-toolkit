@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: README accuracy pass (both languages) — the runtime dependency list now matches `composer.json` (adds `psr/http-message`, `symfony/console`, `rasuvaeff/context`), the context-aware client is no longer presented as an extra install, the PHP requirement mirrors the `8.3 - 8.6` constraint, the components overview and the table of contents follow the section order, the query builder constructor shows `$customVisitor`, `composer test` is documented as the Unit suite, and the PHP 8.6 CI note names its reduced gate.
+
 ## 1.14.0 — 2026-12-27
 
 - **Changed:** `rasuvaeff/context` ^0.5 or ^1.0. Versions before 0.5 are no longer

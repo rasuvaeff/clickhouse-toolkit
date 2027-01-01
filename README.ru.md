@@ -22,9 +22,10 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 - **`ClickHouseFilterVisitor`** + **`ClickHouseSqlFilterVisitor`** — расширяемый visitor для генерации SQL по типам фильтров.
 - **`ClickHouseDataReader`** — иммутабельная реализация `DataReaderInterface`, готовая для пагинаторов `yiisoft/data`.
 - **`ClickHouseKeysetReader`** — потоковое чтение больших выборок с ограниченным потреблением памяти через keyset-пагинацию.
+- **`ContextClickHouseClient`** — декоратор, привязывающий каждую операцию к дедлайну `rasuvaeff/context` (бюджет `max_execution_time`, отмена при закрытии соединения клиентом).
 - **`ClickHouseBatchWriter`** — буферизованные, пакетные вставки.
 - **`ClickHouseTableBuilder`** — fluent-билдер DDL `CREATE TABLE`.
-- **`ClickHousePartitionManager`** — list / drop / detach / attach / move / freeze для партиций.
+- **`ClickHousePartitionManager`** — list / drop / detach / attach / move / replace / freeze партиций, очистка колонки в партиции.
 - **`ClickHouseMutationBuilder`** — асинхронные `ALTER … UPDATE/DELETE` с трекингом мутаций.
 - **`ClickHouseMigrationRunner`** — идемпотентные, проверяемые по контрольной сумме миграции `*.sql`.
 - **`ClickHouseMigrationGenerator`** — создаёт новые файлы миграций с автоинкрементными числовыми префиксами.
@@ -45,6 +46,7 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 - [Установка](#установка)
 - [Быстрый старт](#быстрый-старт)
 - [Компоненты](#компоненты)
+  - [Клиент ClickHouse с контекстом](#клиент-clickhouse-с-контекстом)
   - [ClickHouseConfig & ClickHouseClientFactory](#clickhouseconfig--clickhouseclientfactory)
   - [ClickHouseQueryBuilder & WhereClause](#clickhousequerybuilder--whereclause)
   - [Select-билдер: агрегаты, `GROUP BY`, `FINAL`](#select-билдер-агрегаты-group-by-final)
@@ -55,11 +57,10 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
   - [ClickHouseTableBuilder](#clickhousetablebuilder)
   - [ClickHousePartitionManager](#clickhousepartitionmanager)
   - [ClickHouseMutationBuilder](#clickhousemutationbuilder)
-  - [ClickHouseDataType](#clickhousedatatype)
   - [ClickHouseMigrationRunner](#clickhousemigrationrunner)
   - [ClickHouseMigrationGenerator & status()](#clickhousemigrationgenerator--status)
-  - [Клиент ClickHouse с контекстом](#клиент-clickhouse-с-контекстом)
   - [Консольные команды](#консольные-команды)
+  - [ClickHouseDataType](#clickhousedatatype)
   - [Интерфейсы](#интерфейсы)
   - [Работа с часовыми поясами](#работа-с-часовыми-поясами)
 - [Внедрение зависимостей](#внедрение-зависимостей)
@@ -73,11 +74,11 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 
 | Требование | Версия |
 |-------------|---------|
-| PHP         | `^8.3`  |
+| PHP         | `8.3 - 8.6`  |
 | PSR-18 HTTP-клиент + PSR-17 фабрики | любая реализация |
 | ClickHouse-сервер | протестировано на 23.x – 26.x через HTTP-интерфейс (порт `8123`) |
 
-Тулкит зависит только от интерфейсов (`psr/http-client`, `psr/http-factory`, `psr/log`, `php-http/discovery`, `simpod/clickhouse-client`, `yiisoft/data`) — **не** от конкретного HTTP-клиента. Установленный PSR-18-клиент и PSR-17-фабрики автообнаруживаются через [php-http/discovery](https://docs.php-http.org/en/latest/discovery.html), либо вы можете внедрить свои.
+Тулкит зависит от `psr/http-client`, `psr/http-factory`, `psr/http-message`, `psr/log`, `php-http/discovery`, `simpod/clickhouse-client`, `yiisoft/data`, `symfony/console` (для консольных команд ниже) и `rasuvaeff/context` (для context-aware клиента ниже) — но **не** от конкретного HTTP-клиента. Установленный PSR-18-клиент и PSR-17-фабрики автообнаруживаются через [php-http/discovery](https://docs.php-http.org/en/latest/discovery.html), либо вы можете внедрить свои.
 
 ## Установка
 
@@ -137,8 +138,10 @@ foreach ($output->data as $row) {
 
 ### Клиент ClickHouse с контекстом
 
-Установите [`rasuvaeff/context`](https://packagist.org/packages/rasuvaeff/context),
-чтобы связать запрос или job с дедлайном:
+Декоратор `ContextClickHouseClient` поставляется вместе с пакетом (поверх
+[`rasuvaeff/context`](https://packagist.org/packages/rasuvaeff/context) — это
+обязательная зависимость) и связывает работу с ClickHouse с дедлайном запроса
+или job:
 
 ```php
 use Rasuvaeff\ClickHouseToolkit\ContextClickHouseClient;
@@ -219,12 +222,13 @@ public function __construct(
     private string $defaultSort = '', // no ORDER BY by default; pass e.g. 'id DESC' for stable pagination
     private ?FilterInterface $mandatoryFilter = null,
     private ?string $serverTimezone = null,  // IANA timezone; DateTime values are converted before formatting
+    private ?ClickHouseFilterVisitor $customVisitor = null, // null -> the default visitor; same as withVisitor()
 ) {}
 ```
 
 | Метод | Возвращает | Описание |
 |--------|---------|-------------|
-| `buildWhere(FilterInterface $filter)` | `WhereClause` | `{sql, params}`; `sql` пуст, если ничего не совпало. |
+| `buildWhere(?FilterInterface $filter = null)` | `WhereClause` | `{sql, params}`; `sql` пуст, если ничего не совпало. |
 | `buildOrderBy(?Sort $sort, array $alsoOrderable = [])` | `string` | Фрагмент ORDER BY (проверяется по allow-list плюс дополнительные поля — см. select-билдер) или `defaultSort`; пустая строка означает отсутствие `ORDER BY`. |
 | `buildSelect(string $table, array $columns = [], string $where = '', ?string $orderBy = null, ?int $limit = 20, int $offset = 0)` | `string` | `columns` пуст → `SELECT *`; пустой порядок → без `ORDER BY`; `limit` null → без LIMIT/OFFSET. |
 | `buildCount(string $table, string $where = '')` | `string` | `SELECT count() AS cnt FROM ...`. |
@@ -814,7 +818,7 @@ return [
 ```bash
 composer install
 composer build       # validate + normalize + require-checker + cs + psalm + testo
-composer test        # testo Unit + Integration suites
+composer test        # testo, набор тестов Unit (Integration запускается отдельно, см. ниже)
 composer cs:fix      # apply php-cs-fixer
 composer psalm       # static analysis (errorLevel=1)
 ```
@@ -825,7 +829,7 @@ composer psalm       # static analysis (errorLevel=1)
 CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PASSWORD=… vendor/bin/testo --suite=Integration
 ```
 
-CI запускает `composer build` на PHP 8.3, 8.4, 8.5 и 8.6.
+CI запускает `composer build` на PHP 8.3, 8.4 и 8.5; на 8.6 тот же gate идёт без cs и require-checker (оба инструмента пока не поддерживают 8.6).
 
 ## Лицензия
 
