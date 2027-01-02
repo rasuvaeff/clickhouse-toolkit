@@ -22,7 +22,7 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 - **`ClickHouseFilterVisitor`** + **`ClickHouseSqlFilterVisitor`** — расширяемый visitor для генерации SQL по типам фильтров.
 - **`ClickHouseDataReader`** — иммутабельная реализация `DataReaderInterface`, готовая для пагинаторов `yiisoft/data`.
 - **`ClickHouseKeysetReader`** — потоковое чтение больших выборок с ограниченным потреблением памяти через keyset-пагинацию.
-- **`ContextClickHouseClient`** — декоратор, привязывающий каждую операцию к дедлайну `rasuvaeff/context` (бюджет `max_execution_time`, отмена при закрытии соединения клиентом).
+- **`ContextClickHouseClient`** — декоратор, привязывающий каждую операцию к дедлайну `rasuvaeff/context` (бюджет `max_execution_time`, отмена read-only запросов при закрытии соединения клиентом).
 - **`ClickHouseBatchWriter`** — буферизованные, пакетные вставки.
 - **`ClickHouseTableBuilder`** — fluent-билдер DDL `CREATE TABLE`.
 - **`ClickHousePartitionManager`** — list / drop / detach / attach / move / replace / freeze партиций, очистка колонки в партиции.
@@ -829,7 +829,7 @@ composer psalm       # static analysis (errorLevel=1)
 CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PASSWORD=… vendor/bin/testo --suite=Integration
 ```
 
-CI запускает `composer build` на PHP 8.3, 8.4 и 8.5; на 8.6 тот же gate идёт без cs и require-checker (оба инструмента пока не поддерживают 8.6).
+CI запускает `composer build` на PHP 8.3, 8.4 и 8.5; на 8.6 тот же gate идёт без cs и require-checker (оба инструмента пока не поддерживают 8.6). На каждой версии CI затем запускает набор тестов Integration против ClickHouse в service-контейнере.
 
 ## Лицензия
 

@@ -23,7 +23,7 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 - **`ClickHouseFilterVisitor`** + **`ClickHouseSqlFilterVisitor`** — extensible visitor for SQL generation per filter type.
 - **`ClickHouseDataReader`** — an immutable `DataReaderInterface` ready for yiisoft/data paginators.
 - **`ClickHouseKeysetReader`** — bounded-memory streaming of large result sets via keyset pagination.
-- **`ContextClickHouseClient`** — decorator tying every operation to a `rasuvaeff/context` deadline (`max_execution_time` budget, cancel-on-client-close).
+- **`ContextClickHouseClient`** — decorator tying every operation to a `rasuvaeff/context` deadline (`max_execution_time` budget, cancel-on-client-close for read-only queries).
 - **`ClickHouseBatchWriter`** — buffered, batched inserts.
 - **`ClickHouseTableBuilder`** — fluent `CREATE TABLE` DDL.
 - **`ClickHousePartitionManager`** — list / drop / detach / attach / move / replace / freeze partitions, clear a column in a partition.
@@ -856,7 +856,7 @@ Integration tests in `tests/Integration/` run end-to-end against a real server a
 CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PASSWORD=… vendor/bin/testo --suite=Integration
 ```
 
-CI runs `composer build` on PHP 8.3, 8.4 and 8.5; on 8.6 the same gate runs without cs and require-checker (both tools do not support 8.6 yet).
+CI runs `composer build` on PHP 8.3, 8.4 and 8.5; on 8.6 the same gate runs without cs and require-checker (both tools do not support 8.6 yet). On every version it then runs the Integration suite against a ClickHouse service container.
 
 ## License
 
