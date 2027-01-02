@@ -28,10 +28,15 @@ Public API is in `src/` (one class per file, `Rasuvaeff\ClickHouseToolkit\`).
    any change.
 - **CI steps live in [`rasuvaeff/ci`](https://github.com/rasuvaeff/ci).** The
   workflows here keep the jobs, their names and the PHP matrix, and call
-  `rasuvaeff/ci/<action>@v1`. Fix a step there, not here. Job names are
+  `rasuvaeff/ci/<action>@v1`. Fix such a step there, not here. Job names are
   required checks and `release.yml` looks them up: do not rename them. Any
   other `uses:` must reference a 40-char commit SHA with a `# vN` comment.
-  Verify with `zizmor --persona=auditor .github/`.
+  Verify with `zizmor --persona=auditor .github/`. Steps coupled to this
+  package's service container and its env (`Wait for ClickHouse`,
+  `Integration tests`) stay in this workflow: `rasuvaeff/ci` has no action for
+  service-coupled steps, and its README keeps service containers in the
+  package — `yii3-ab-testing-db` runs its database integration locally the
+  same way.
 
 ## Commands
 
