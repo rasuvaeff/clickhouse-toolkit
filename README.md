@@ -23,9 +23,10 @@ $sql = $qb->buildSelect(table: 'events', where: $where->sql, limit: 20);
 - **`ClickHouseFilterVisitor`** + **`ClickHouseSqlFilterVisitor`** — extensible visitor for SQL generation per filter type.
 - **`ClickHouseDataReader`** — an immutable `DataReaderInterface` ready for yiisoft/data paginators.
 - **`ClickHouseKeysetReader`** — bounded-memory streaming of large result sets via keyset pagination.
+- **`ContextClickHouseClient`** — decorator tying every operation to a `rasuvaeff/context` deadline (`max_execution_time` budget, cancel-on-client-close for read-only queries).
 - **`ClickHouseBatchWriter`** — buffered, batched inserts.
 - **`ClickHouseTableBuilder`** — fluent `CREATE TABLE` DDL.
-- **`ClickHousePartitionManager`** — list / drop / detach / attach / move / freeze partitions.
+- **`ClickHousePartitionManager`** — list / drop / detach / attach / move / replace / freeze partitions, clear a column in a partition.
 - **`ClickHouseMutationBuilder`** — async `ALTER … UPDATE/DELETE` with mutation tracking.
 - **`ClickHouseMigrationRunner`** — idempotent, checksum-verified `*.sql` migrations.
 - **`ClickHouseMigrationGenerator`** — creates new migration files with auto-incremented numeric prefixes.
@@ -46,6 +47,7 @@ Built on top of [`simpod/clickhouse-client`](https://github.com/simPod/clickhous
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Components](#components)
+  - [Context-aware ClickHouse client](#context-aware-clickhouse-client)
   - [ClickHouseConfig & ClickHouseClientFactory](#clickhouseconfig--clickhouseclientfactory)
   - [ClickHouseQueryBuilder & WhereClause](#clickhousequerybuilder--whereclause)
   - [Select builder: aggregates, `GROUP BY`, `FINAL`](#select-builder-aggregates-group-by-final)
@@ -56,11 +58,10 @@ Built on top of [`simpod/clickhouse-client`](https://github.com/simPod/clickhous
   - [ClickHouseTableBuilder](#clickhousetablebuilder)
   - [ClickHousePartitionManager](#clickhousepartitionmanager)
   - [ClickHouseMutationBuilder](#clickhousemutationbuilder)
-  - [ClickHouseDataType](#clickhousedatatype)
   - [ClickHouseMigrationRunner](#clickhousemigrationrunner)
   - [ClickHouseMigrationGenerator & status()](#clickhousemigrationgenerator--status)
-  - [Context-aware ClickHouse client](#context-aware-clickhouse-client)
   - [Console commands](#console-commands)
+  - [ClickHouseDataType](#clickhousedatatype)
   - [Interfaces](#interfaces)
   - [Timezone handling](#timezone-handling)
 - [Dependency injection](#dependency-injection)
@@ -74,11 +75,11 @@ Built on top of [`simpod/clickhouse-client`](https://github.com/simPod/clickhous
 
 | Requirement | Version |
 |-------------|---------|
-| PHP         | `^8.3`  |
+| PHP         | `8.3 - 8.6`  |
 | A PSR-18 HTTP client + PSR-17 factories | any implementation |
 | ClickHouse server | tested against 23.x – 26.x over the HTTP interface (port `8123`) |
 
-The toolkit depends only on interfaces (`psr/http-client`, `psr/http-factory`, `psr/log`, `php-http/discovery`, `simpod/clickhouse-client`, `yiisoft/data`) — **not** on any concrete HTTP client. It auto-discovers an installed PSR-18 client/PSR-17 factories via [php-http/discovery](https://docs.php-http.org/en/latest/discovery.html), or you can inject your own.
+The toolkit depends on `psr/http-client`, `psr/http-factory`, `psr/http-message`, `psr/log`, `php-http/discovery`, `simpod/clickhouse-client`, `yiisoft/data`, `symfony/console` (for the console commands below) and `rasuvaeff/context` (for the context-aware client below) — but **not** on any concrete HTTP client. It auto-discovers an installed PSR-18 client/PSR-17 factories via [php-http/discovery](https://docs.php-http.org/en/latest/discovery.html), or you can inject your own.
 
 ## Installation
 
@@ -138,8 +139,10 @@ foreach ($output->data as $row) {
 
 ### Context-aware ClickHouse client
 
-Install [`rasuvaeff/context`](https://packagist.org/packages/rasuvaeff/context)
-to connect ClickHouse work to a request or job deadline:
+The `ContextClickHouseClient` decorator ships with the package (backed by
+[`rasuvaeff/context`](https://packagist.org/packages/rasuvaeff/context), one of
+its required dependencies) and connects ClickHouse work to a request or job
+deadline:
 
 ```php
 use Rasuvaeff\ClickHouseToolkit\ContextClickHouseClient;
@@ -220,12 +223,13 @@ public function __construct(
     private string $defaultSort = '', // no ORDER BY by default; pass e.g. 'id DESC' for stable pagination
     private ?FilterInterface $mandatoryFilter = null,
     private ?string $serverTimezone = null,  // IANA timezone; DateTime values are converted before formatting
+    private ?ClickHouseFilterVisitor $customVisitor = null, // null -> the default visitor; same as withVisitor()
 ) {}
 ```
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `buildWhere(FilterInterface $filter)` | `WhereClause` | `{sql, params}`; `sql` is empty when nothing matched. |
+| `buildWhere(?FilterInterface $filter = null)` | `WhereClause` | `{sql, params}`; `sql` is empty when nothing matched. |
 | `buildOrderBy(?Sort $sort, array $alsoOrderable = [])` | `string` | ORDER BY fragment (allow-list-checked, plus the extra fields — see the select builder), or `defaultSort`; empty string means no `ORDER BY`. |
 | `buildSelect(string $table, array $columns = [], string $where = '', ?string $orderBy = null, ?int $limit = 20, int $offset = 0)` | `string` | `columns` empty → `SELECT *`; empty order → no `ORDER BY`; `limit` null → no LIMIT/OFFSET. |
 | `buildCount(string $table, string $where = '')` | `string` | `SELECT count() AS cnt FROM ...`. |
@@ -841,7 +845,7 @@ See [`examples/README.md`](examples/README.md) for how to run them.
 ```bash
 composer install
 composer build       # validate + normalize + require-checker + cs + psalm + testo
-composer test        # testo Unit + Integration suites
+composer test        # testo, the Unit suite (Integration runs separately, see below)
 composer cs:fix      # apply php-cs-fixer
 composer psalm       # static analysis (errorLevel=1)
 ```
@@ -852,7 +856,7 @@ Integration tests in `tests/Integration/` run end-to-end against a real server a
 CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PASSWORD=… vendor/bin/testo --suite=Integration
 ```
 
-CI runs `composer build` on PHP 8.3, 8.4, 8.5, and 8.6.
+CI runs `composer build` on PHP 8.3, 8.4 and 8.5; on 8.6 the same gate runs without cs and require-checker (both tools do not support 8.6 yet). On every version it then runs the Integration suite against a ClickHouse service container.
 
 ## License
 
